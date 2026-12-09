@@ -1,0 +1,160 @@
+name: Torizon containers and release
+
+on:
+  push:
+    branches: [torizon-7, torizon-8]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: torizon-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref_name == 'torizon-7' || github.ref_name == 'torizon-8'
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.metadata.outputs.image }}
+      tag: ${{ steps.metadata.outputs.tag }}
+      stack: ${{ steps.metadata.outputs.stack }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: metadata
+        shell: bash
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="${GITHUB_REF_NAME}-${GITHUB_SHA::12}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "stack=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+          docker compose config -q
+          weston_image=$(docker compose -f docker-compose.yml config --format json | jq -r '.services.weston.image')
+          docker buildx imagetools inspect "$weston_image" --raw > /tmp/weston-manifest.json
+          for arch in amd64 arm64; do
+            jq -e --arg arch "$arch" 'any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch)' /tmp/weston-manifest.json
+          done
+
+  build:
+    needs: prepare
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: ${{ needs.prepare.outputs.image }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      WARZONE_IMAGE: warzone2100:${{ needs.prepare.outputs.stack }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          tags: ${{ env.WARZONE_IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=torizon-${{ matrix.arch }}
+          cache-to: type=gha,scope=torizon-${{ matrix.arch }},mode=max
+      - name: Test game with headless Weston
+        run: bash docker/test-torizon.sh
+      - name: Save image for public release download
+        run: docker image save "$WARZONE_IMAGE" | gzip -1 > "warzone2100-linux-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warzone2100-linux-${{ matrix.arch }}
+          path: warzone2100-linux-${{ matrix.arch }}.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish architecture image
+        run: |
+          docker tag "$WARZONE_IMAGE" "$IMAGE:$TAG-$ARCH"
+          docker push "$IMAGE:$TAG-$ARCH"
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ${{ needs.prepare.outputs.image }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      STACK: ${{ needs.prepare.outputs.stack }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: warzone2100-linux-*
+          merge-multiple: true
+          path: release
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-architecture manifest
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:$TAG" \
+            "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          docker buildx imagetools inspect "$IMAGE:$TAG"
+      - name: Create tagged GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sed "s|warzone2100:${STACK}|$IMAGE:$TAG|" docker-compose.yml > release/docker-compose.yml
+          docker compose -f release/docker-compose.yml config -q
+
+          cat > release-notes.md <<NOTES
+          ## Run on Torizon OS ${STACK#torizon-}
+
+          1. Download the attached \`docker-compose.yml\` to the target.
+          2. Run \`docker compose up -d\` in the download directory.
+          3. Stop with \`docker compose down\`.
+
+          This release includes Linux ARM64 and x86-64 builds. If GHCR requires
+          authentication, download the matching \`warzone2100-linux-*.tar.gz\`,
+          run \`docker load -i <downloaded-file>\`, then run
+          \`WARZONE_IMAGE=warzone2100:$STACK docker compose up -d\`.
+
+          [Board-specific Weston images and settings](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README-TORIZON.md)
+          NOTES
+
+          flags=(--latest=false)
+          if [[ "$STACK" == torizon-8 ]]; then
+            flags+=(--prerelease)
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" \
+              --title "Warzone 2100 for $STACK (${GITHUB_SHA::12})" \
+              --notes-file release-notes.md "${flags[@]}"
+          fi

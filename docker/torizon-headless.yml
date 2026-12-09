@@ -1,0 +1,21 @@
+services:
+  weston:
+    cap_add: !reset []
+    device_cgroup_rules: !reset []
+    network_mode: !reset null
+    volumes: !override
+      - wayland-socket:/tmp/warzone2100-wayland
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        install -d -o torizon -g torizon -m 0700 "$$XDG_RUNTIME_DIR"
+        exec runuser -u torizon -- weston --backend=headless-backend.so \
+          --socket="$$WAYLAND_DISPLAY" --width=1280 --height=720 --use-pixman --no-config
+  warzone2100:
+    devices: !reset []
+    device_cgroup_rules: !reset []
+    volumes: !override
+      - wayland-socket:/tmp/warzone2100-wayland
+      - warzone2100-data:/home/torizon/.local/share
+      - warzone2100-config:/home/torizon/.config
+    command: ["--gfxbackend=opengles", "--window", "--nosound", "--debug=main"]

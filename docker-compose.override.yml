@@ -1,0 +1,7 @@
+services:
+  warzone2100:
+    build:
+      context: .
+      args:
+        GAME_BASE: ${GAME_BASE:-debian:forky-slim}
+        BUILD_JOBS: ${BUILD_JOBS:-3}

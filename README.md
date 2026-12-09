@@ -306,3 +306,7 @@ More information: [README-LICENSING.md](README-LICENSING.md), [COPYING.SECTION7]
 # Special thanks
 
 Free code signing for Windows provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+## Torizon OS
+
+See [Warzone 2100 on Torizon](README-TORIZON.md) for the Docker Compose setup.
