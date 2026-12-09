@@ -1,6 +1,6 @@
 services:
   weston:
-    image: ${WESTON_IMAGE:-torizon/weston${GPU:-}:4.22.0}
+    image: ${WESTON_IMAGE:-torizon/weston${GPU:-}:wrynose-rc}
     environment:
       ACCEPT_FSL_EULA: ${ACCEPT_FSL_EULA:-0}
       XDG_RUNTIME_DIR: /tmp/warzone2100-wayland
@@ -24,7 +24,7 @@ services:
       retries: 30
 
   warzone2100:
-    image: ${WARZONE_IMAGE:-warzone2100:torizon-7}
+    image: ${WARZONE_IMAGE:-warzone2100:torizon-8}
     depends_on:
       weston:
         condition: service_healthy
