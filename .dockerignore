@@ -4,6 +4,5 @@
 build
 build-*
 3rdparty/basis_universal
-3rdparty/GameNetworkingSockets
 pkg/win_installer
 tools/blender

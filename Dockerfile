@@ -4,7 +4,7 @@ FROM ${GAME_BASE} AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates libasound2t64 libcurl3t64-gnutls libegl-mesa0 libegl1 \
         libfribidi0 libgl1 libgl1-mesa-dri libgles2 libharfbuzz0b \
-        libopenal1 libopusfile0 libphysfs1 libpng16-16t64 libsdl3-0 \
+        libopenal1 libopusfile0 libphysfs1 libpng16-16t64 libprotobuf32t64 libsdl3-0 \
         libsodium26 libsqlite3-0 libtheoradec2 libturbojpeg0 libvorbisfile3 \
         libvpx12 libwayland-egl1 libzip5 \
     && rm -rf /var/lib/apt/lists/*
@@ -16,9 +16,9 @@ RUN case "${TARGETARCH}" in amd64|arm64) ;; *) exit 1 ;; esac \
     && apt-get update && apt-get install -y --no-install-recommends \
         7zip build-essential cmake gettext git ninja-build pkg-config unzip zip \
         libcurl4-gnutls-dev libfribidi-dev libgnutls28-dev libharfbuzz-dev \
-        libopenal-dev libopusfile-dev libphysfs-dev libpng-dev libsdl3-dev \
+        libopenal-dev libopusfile-dev libphysfs-dev libpng-dev libprotobuf-dev libsdl3-dev \
         libsodium-dev libsqlite3-dev libtheora-dev libturbojpeg0-dev \
-        libvorbis-dev libvpx-dev libzip-dev zipcmp zipmerge ziptool \
+        libvorbis-dev libvpx-dev libzip-dev protobuf-compiler zipcmp zipmerge ziptool \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN --mount=type=bind,target=/src,rw \
